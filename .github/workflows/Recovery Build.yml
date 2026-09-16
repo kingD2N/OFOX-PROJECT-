@@ -136,10 +136,25 @@ jobs:
             ${{ secrets.SSH_PRIVATE_KEY }}
 
     - name: Sync OrangeFox sources and minimal manifest
+      id: sync
       run: |
         cd ${{ steps.pwd.outputs.workspace-folder }}
         git clone ${{ github.event.inputs.SYNC_URL }} sync
         cd sync
+        # repo sync (orangefox_sync.sh) di-clone FRESH tiap run -- BUKAN cache -- jadi
+        # otomatis selalu pakai commit terbaru di HEAD master saat run ini jalan, tanpa
+        # perlu campur tangan manual. Repo ini terus di-update oleh OrangeFox (lihat
+        # https://gitlab.com/OrangeFox/sync/-/commits/master), jadi commit PERSIS yang
+        # kepakai tetap dicatat di sini + di body Release -- supaya kalau suatu saat
+        # build berperilaku beda dari biasanya, gampang dilacak apa yang berubah antara
+        # commit lama dan commit baru di riwayat tersebut.
+        SYNC_COMMIT=$(git rev-parse HEAD)
+        SYNC_COMMIT_DATE=$(git log -1 --format=%cI)
+        SYNC_COMMIT_MSG=$(git log -1 --format=%s)
+        echo "sync-commit=$SYNC_COMMIT" >> $GITHUB_OUTPUT
+        echo "== Commit repo sync yang dipakai build ini: $SYNC_COMMIT ($SYNC_COMMIT_DATE) =="
+        echo "== Pesan commit: $SYNC_COMMIT_MSG =="
+        echo "== Riwayat lengkap: https://gitlab.com/OrangeFox/sync/-/commits/master =="
         TARGET=${{ steps.pwd.outputs.workspace-folder }}/fox_12.1
         success=0
         for attempt in 1 2 3 4 5; do
@@ -360,5 +375,7 @@ jobs:
           Target: ${{ github.event.inputs.BUILD_TARGET }}
           Variant: ${{ github.event.inputs.FOX_VANILLA_BUILD }}
           Maintainer: ${{ github.event.inputs.OF_MAINTAINER }} (patch ${{ github.event.inputs.FOX_MAINTAINER_PATCH_VERSION }})
+          OrangeFox sync commit: ${{ steps.sync.outputs.sync-commit }}
+          (https://gitlab.com/OrangeFox/sync/-/commit/${{ steps.sync.outputs.sync-commit }})
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
