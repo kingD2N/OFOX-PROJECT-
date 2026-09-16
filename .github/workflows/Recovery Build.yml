@@ -370,12 +370,21 @@ jobs:
         tag_name: ${{ github.run_id }}
         fail_on_unmatched_files: true
         body: |
-          Manifest: fox_12.1
-          Device: ${{ github.event.inputs.DEVICE_NAME }}
-          Target: ${{ github.event.inputs.BUILD_TARGET }}
-          Variant: ${{ github.event.inputs.FOX_VANILLA_BUILD }}
-          Maintainer: ${{ github.event.inputs.OF_MAINTAINER }} (patch ${{ github.event.inputs.FOX_MAINTAINER_PATCH_VERSION }})
-          OrangeFox sync commit: ${{ steps.sync.outputs.sync-commit }}
-          (https://gitlab.com/OrangeFox/sync/-/commit/${{ steps.sync.outputs.sync-commit }})
+          | | |
+          |---|---|
+          | 📱 **Device** | POCO F4 GT (`${{ github.event.inputs.DEVICE_NAME }}`) |
+          | 🦊 **Recovery** | OrangeFox Recovery Project |
+          | 🌿 **Manifest** | fox_12.1 (Android 12 · resmi & STABIL) |
+          | 🎯 **Build Target** | `${{ github.event.inputs.BUILD_TARGET }}image` |
+          | 🎨 **Variant** | ${{ github.event.inputs.FOX_VANILLA_BUILD }} |
+          | 📦 **Device Tree** | ${{ github.event.inputs.DEVICE_TREE_URL }} |
+          | 🌿 **Tree Branch** | `${{ github.event.inputs.DEVICE_TREE_BRANCH }}` |
+          | 🔩 **Kernel** | Ikut kernel ROM aktif di boot_a/boot_b (HyperOS/AxionOS) — recovery ini tidak membawa kernel sendiri |
+          | 🛠️ **Toolchain** | OpenJDK 11 (Zulu) |
+          | 🔗 **Sync Commit** | [`${{ steps.sync.outputs.sync-commit }}`](https://gitlab.com/OrangeFox/sync/-/commit/${{ steps.sync.outputs.sync-commit }}) |
+          | 👤 **Maintainer** | ${{ github.event.inputs.OF_MAINTAINER }} (patch ${{ github.event.inputs.FOX_MAINTAINER_PATCH_VERSION }}) |
+
+          ---
+          ### ✨ OrangeFox Recovery — ingres ✨
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
