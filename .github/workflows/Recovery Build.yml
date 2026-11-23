@@ -10,7 +10,7 @@ on:
         description: 'Manifest OrangeFox'
         required: true
         type: choice
-        default: 'fox_12.1'
+        default: 'fox_16.0'
         options:
           - 'fox_12.1'
           - 'fox_14.1'
@@ -28,7 +28,7 @@ on:
         description: 'Varian (HyperOS = ROM stock/MIUI, Default = ROM custom AOSP)'
         required: true
         type: choice
-        default: 'HyperOS'
+        default: 'Default'
         options:
           - 'HyperOS'
           - 'Default'
@@ -41,7 +41,7 @@ on:
         description: 'Nomor patch (jadi akhiran versi, mis. R11.x_2)'
         required: true
         type: choice
-        default: '1'
+        default: '4'
         options: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
 
 # Pengaturan tetap (jarang diubah). Ganti di sini kalau perlu.
