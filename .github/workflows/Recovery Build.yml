@@ -1,61 +1,53 @@
-name: Recovery OFOX Build (fox_12.1)
+name: Recovery OFOX Build
+
+# Satu workflow untuk semua manifest OrangeFox (fox_12.1 / fox_14.1 / fox_16.0).
+# Semua pilihan berbentuk dropdown -- tinggal pilih lalu Run.
 
 on:
   workflow_dispatch:
     inputs:
-      SYNC_URL:
-        description: 'SYNC_URL (repo sync RESMI OrangeFox Recovery Project -- fox_12.1 adalah branch STABIL resmi, bukan eksperimental seperti fox_14.1 (di-warning langsung oleh orangefox_sync.sh sendiri) atau fox_16.0 (butuh fork pihak ketiga yang terbukti tidak stabil, sudah dicoba & ditinggalkan sebelumnya))'
+      MANIFEST:
+        description: 'Manifest OrangeFox'
         required: true
-        default: 'https://gitlab.com/OrangeFox/sync.git'
-      DEVICE_TREE_URL:
-        description: 'DEVICE_TREE_URL'
-        required: true
-        default: 'https://github.com/kingD2N/device_xiaomi_ingres_recovery'
+        type: choice
+        default: 'fox_12.1'
+        options:
+          - 'fox_12.1'
+          - 'fox_14.1'
+          - 'fox_16.0'
       DEVICE_TREE_BRANCH:
-        description: 'DEVICE_TREE_BRANCH (branch "OFOX" pada repo ini dipakai apa adanya -- dikonfirmasi dari AndroidProducts.mk tree ini sendiri: hanya twrp_ingres yang terdaftar sebagai produk, fox_ingres tidak ada. Nama branch tidak menentukan jenis recovery yang dihasilkan; itu ditentukan oleh manifest fox_12.1 yang di-sync di atas + variabel FOX_*/OF_* saat build.)'
+        description: 'Branch device tree ingres'
         required: true
-        default: 'OFOX'
-      DEVICE_PATH:
-        description: 'DEVICE_PATH'
-        required: true
-        default: 'device/xiaomi/ingres'
-      COMMON_TREE_URL:
-        description: 'COMMON_TREE_URL (opsional — kosongkan kalau device tree ingres berdiri sendiri tanpa -common tree, seperti saat ini)'
-        required: false
-      COMMON_PATH:
-        description: 'COMMON_PATH (isi kalau COMMON_TREE_URL diisi)'
-        required: false
-      COMMON_TREE_BRANCH:
-        description: 'COMMON_TREE_BRANCH (opsional — kalau dikosongkan, clone pakai branch default repo COMMON_TREE_URL itu sendiri. JANGAN asumsikan sama dengan DEVICE_TREE_BRANCH, karena tidak ada jaminan keduanya pakai penamaan branch yang sama)'
-        required: false
-      DEVICE_NAME:
-        description: 'DEVICE_NAME'
-        required: true
-        default: 'ingres'
-      MAKEFILE_NAME:
-        description: 'MAKEFILE_NAME (nama produk polos -- dikonfirmasi dari AndroidProducts.mk tree ini: cuma twrp_ingres yang terdaftar, fox_ingres tidak ada. fox_12.1 memakai format lunch lama 2-bagian "product-variant", TANPA sistem release-config yang baru berlaku mulai manifest Android 14+ (fox_14.1/16.0) -- jadi step build tidak perlu fallback 3-bagian lagi)'
-        required: true
-        default: 'twrp_ingres'
-      BUILD_TARGET:
-        description: 'BUILD_TARGET'
-        required: true
-        default: 'recovery'
-      OF_MAINTAINER:
-        description: 'OF_MAINTAINER (nama yang tampil di recovery)'
-        required: true
-        default: 'kingD2N'
-      FOX_MAINTAINER_PATCH_VERSION:
-        description: 'FOX_MAINTAINER_PATCH_VERSION — ISI ANGKA POLOS SAJA (contoh: 1, 2, 3). Ini otomatis JADI suffix, jangan isi versi lengkapnya sendiri (isi "2", bukan "R11.4_2")'
-        required: true
-        default: '1'
-      FOX_VANILLA_BUILD:
-        description: 'Varian build. HyperOS = tuned utk stock/MIUI (decrypt, keymint asli device fisik, dll -- default). Default (dulu "Vanilla") = utk flash ROM custom AOSP/GKI (LineageOS, PixelOS, dll). Variabel resmi OrangeFox (FOX_VARIANT/FOX_VANILLA_BUILD) utk membedakan dua mode ini -- independen dari investigasi kegagalan flash payload.bin yang masih berjalan (kecurigaan saat ini di level source twinstall.cpp, bukan di variant setting ini).'
+        type: choice
+        default: 'OFOX_New'
+        options:
+          - 'OFOX_New'
+          - 'OFOX'
+          - 'BETA'
+      VARIANT:
+        description: 'Varian (HyperOS = ROM stock/MIUI, Default = ROM custom AOSP)'
         required: true
         type: choice
         default: 'HyperOS'
         options:
           - 'HyperOS'
           - 'Default'
+      PATCH_VERSION:
+        description: 'Nomor patch (jadi akhiran versi, mis. R11.x_2)'
+        required: true
+        type: choice
+        default: '1'
+        options: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+
+# Pengaturan tetap (jarang diubah). Ganti di sini kalau perlu.
+env:
+  SYNC_URL: 'https://gitlab.com/OrangeFox/sync.git'
+  DEVICE_TREE_URL: 'https://github.com/kingD2N/device_xiaomi_ingres_recovery'
+  DEVICE_PATH: 'device/xiaomi/ingres'
+  DEVICE_NAME: 'ingres'
+  MAKEFILE_NAME: 'twrp_ingres'
+  BUILD_TARGET: 'recovery'
+  OF_MAINTAINER: 'kingD2N'
 
 jobs:
   build:
@@ -65,17 +57,36 @@ jobs:
       contents: write
     steps:
 
-    # You might want to Checkout your repo first, but not mandatory
     - name: Check Out
       uses: actions/checkout@v4
 
-    # fox_12.1 minimal butuh ~45GB (dokumentasi resmi OrangeFox) -- jauh lebih ringan
-    # dari fox_14.1 (~85GB), tapi sapuan pembersihan disk yang sama tetap dipakai apa
-    # adanya di bawah sebagai margin aman, bukan karena fox_12.1 terbukti butuh
-    # seagresif itu. Runner GitHub cuma ~14GB bebas dari awal, jadi tetap lebih baik
-    # dibersihkan dulu daripada mepet. "android: true" aman: itu SDK/NDK bawaan runner
-    # untuk build app Gradle, BUKAN source AOSP yang baru di-sync belakangan di step lain.
-    - name: Free disk space (pre-cleanup)
+    # Semua perbedaan antar manifest dikumpulkan di sini.
+    - name: Konfigurasi manifest
+      id: cfg
+      run: |
+        case "${{ inputs.MANIFEST }}" in
+          fox_12.1) JDK=11; BR=12.1; SHORT=fox12; REL="ap2a ap1a trunk_staging";      INFO="Android 12 · resmi & STABIL" ;;
+          fox_14.1) JDK=17; BR=14.1; SHORT=fox14; REL="ap2a ap1a ap3a ap4a trunk_staging"; INFO="Android 14 · eksperimental" ;;
+          fox_16.0) JDK=21; BR=16.0; SHORT=fox16; REL="bp1a bp2a bp3a bp4a ap2a ap1a trunk_staging"; INFO="Android 16 · eksperimental" ;;
+        esac
+        WORK="$GITHUB_WORKSPACE/workspace"
+        SRC="$WORK/${{ inputs.MANIFEST }}"
+        {
+          echo "jdk=$JDK"
+          echo "short=$SHORT"
+          echo "info=$INFO"
+        } >> "$GITHUB_OUTPUT"
+        {
+          echo "SYNC_BRANCH=$BR"
+          echo "RELEASES=$REL"
+          echo "WORK=$WORK"
+          echo "SRC=$SRC"
+          echo "OUT_DIR=$SRC/out/target/product/$DEVICE_NAME"
+        } >> "$GITHUB_ENV"
+        echo "== ${{ inputs.MANIFEST }} | JDK $JDK | tree ${{ inputs.DEVICE_TREE_BRANCH }} | varian ${{ inputs.VARIANT }} =="
+
+    # Runner GitHub cuma ~14GB bebas; source OrangeFox butuh jauh lebih banyak.
+    - name: Bersihkan disk
       uses: jlumbroso/free-disk-space@main
       with:
         tool-cache: true
@@ -86,312 +97,221 @@ jobs:
         docker-images: true
         swap-storage: true
 
-    # Cleanup The Actions Workspace Using Custom Composite Run Actions
-    - name: Cleanup
+    - name: Bersihkan disk (slimhub)
       uses: rokibhasansagar/slimhub_actions@main
 
-    - name: Disk space check (setelah cleanup)
+    - name: Siapkan build environment
       run: |
-        echo "== df -h setelah free-disk-space + slimhub =="
+        mkdir -p "$WORK" && cd "$WORK"
         df -h
-
-    - name: Initialize workspace
-      run: |
-        mkdir workspace
-        cd workspace
-        echo "workspace-folder=$(pwd)" >> $GITHUB_OUTPUT
-      id: pwd
-
-    - name: Prepare the build environment
-      run: |
         sudo apt update && sudo apt upgrade -y
         DEBIAN_FRONTEND=noninteractive sudo apt install -yq \
-            linux-modules-extra-$(uname -r) \
-            git python3 tar aria2
+            linux-modules-extra-$(uname -r) git python3 tar aria2
         git clone https://gitlab.com/OrangeFox/misc/scripts
         cd scripts
         sudo bash setup/android_build_env.sh
         sed -i 's/cd -/cd ../g' setup/install_android_sdk.sh
         sudo bash setup/install_android_sdk.sh
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-    # fox_12.1 = basis Android 12, generasi toolchain yang sama dengan workflow
-    # fox_12.1 lama (JDK 11 terbukti cukup di situ) -- BEDA dari fox_14.1 yang butuh
-    # JDK 17 karena Google mewajibkannya mulai era Android 14 "Trunk Stable Project",
-    # apalagi fox_16.0 yang butuh JDK 21. Kalau build log tetap minta versi lain,
-    # kabari saya.
-    - name: Install OpenJDK
+    - name: Install OpenJDK ${{ steps.cfg.outputs.jdk }}
       uses: actions/setup-java@v4
       with:
         distribution: 'zulu'
-        java-version: '11'
+        java-version: ${{ steps.cfg.outputs.jdk }}
 
-    - name: Setup SSH Keys
-      if: ${{ startsWith(github.event.inputs.SYNC_URL, 'git@') || 
-          startsWith(github.event.inputs.DEVICE_TREE_URL, 'git@') ||
-          startsWith(github.event.inputs.COMMON_TREE_URL, 'git@') }}
-      uses: webfactory/ssh-agent@v0.9.0
-      with:
-          ssh-private-key: |
-            ${{ secrets.SSH_PRIVATE_KEY }}
-
-    - name: Sync OrangeFox sources and minimal manifest
+    - name: Sync source OrangeFox (${{ inputs.MANIFEST }})
       id: sync
       run: |
-        cd ${{ steps.pwd.outputs.workspace-folder }}
-        git clone ${{ github.event.inputs.SYNC_URL }} sync
+        cd "$WORK"
+        git clone "$SYNC_URL" sync
         cd sync
-        # repo sync (orangefox_sync.sh) di-clone FRESH tiap run -- BUKAN cache -- jadi
-        # otomatis selalu pakai commit terbaru di HEAD master saat run ini jalan, tanpa
-        # perlu campur tangan manual. Repo ini terus di-update oleh OrangeFox (lihat
-        # https://gitlab.com/OrangeFox/sync/-/commits/master), jadi commit PERSIS yang
-        # kepakai tetap dicatat di sini + di body Release -- supaya kalau suatu saat
-        # build berperilaku beda dari biasanya, gampang dilacak apa yang berubah antara
-        # commit lama dan commit baru di riwayat tersebut.
-        SYNC_COMMIT=$(git rev-parse HEAD)
-        SYNC_COMMIT_DATE=$(git log -1 --format=%cI)
-        SYNC_COMMIT_MSG=$(git log -1 --format=%s)
-        echo "sync-commit=$SYNC_COMMIT" >> $GITHUB_OUTPUT
-        echo "== Commit repo sync yang dipakai build ini: $SYNC_COMMIT ($SYNC_COMMIT_DATE) =="
-        echo "== Pesan commit: $SYNC_COMMIT_MSG =="
-        echo "== Riwayat lengkap: https://gitlab.com/OrangeFox/sync/-/commits/master =="
-        TARGET=${{ steps.pwd.outputs.workspace-folder }}/fox_12.1
-        success=0
+        echo "sync-commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        echo "== Commit repo sync: $(git log -1 --format='%H (%cI) %s') =="
+
+        # Jalur 16.0 memanggil "repo" langsung; pastikan tool & identitas git ada.
+        if ! command -v repo >/dev/null 2>&1; then
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"
+          export PATH="$HOME/bin:$PATH"
+        fi
+        git config --global user.name "github-actions" || true
+        git config --global user.email "github-actions@users.noreply.github.com" || true
+
+        # Kalau skrip sync punya opsi --device, device tree ikut di-sync otomatis.
+        DEVICE_ARGS=""
+        if grep -q -- '--device' orangefox_sync.sh; then
+          DEVICE_ARGS="--device $DEVICE_NAME"
+          export INGRES_TREE_URL="$DEVICE_TREE_URL"
+          export INGRES_TREE_BRANCH="${{ inputs.DEVICE_TREE_BRANCH }}"
+        fi
+
+        # Exit code orangefox_sync.sh tidak bisa dipercaya -> cek build/envsetup.sh.
         for attempt in 1 2 3 4 5; do
-          echo "== Sync attempt $attempt/5 =="
-          ./orangefox_sync.sh --branch 12.1 --path "$TARGET" || true
-          # orangefox_sync.sh terbukti exit 0 bahkan saat --branch tidak dikenali
-          # (lihat riwayat percobaan fox_16.0 sebelumnya) -- exit code sendirian
-          # TIDAK bisa dipercaya, jadi verifikasi manual tetap dipertahankan di
-          # bawah meski "12.1" adalah branch STABIL resmi orangefox_sync.sh (bukan
-          # EXPERIMENTAL seperti fox_14.1, apalagi fox_16.0 yang butuh fork pihak
-          # ketiga tidak resmi): build/envsetup.sh wajib ada kalau manifest benar-
-          # benar ter-sync (dan memang dibutuhkan lagi nanti di step "Building
-          # recovery"). Retry 5x di bawah murni jaga-jaga jaringan CI, bukan jaga-
-          # jaga sync lambat seperti kasus fox_14.1.
-          if [ -f "$TARGET/build/envsetup.sh" ]; then
-            success=1
-            break
-          fi
-          echo "Sync attempt $attempt tidak menghasilkan manifest yang valid (build/envsetup.sh tidak ada). Retry in 30s..."
+          echo "== Sync percobaan $attempt/5 =="
+          ./orangefox_sync.sh --branch "$SYNC_BRANCH" --path "$SRC" $DEVICE_ARGS || true
+          [ -f "$SRC/build/envsetup.sh" ] && exit 0
+          echo "Sync belum lengkap, ulang 30 detik lagi..."
           sleep 30
         done
-        if [ "$success" -ne 1 ]; then
-          echo "::error::Semua percobaan sync gagal -- $TARGET/build/envsetup.sh tidak pernah ada."
-          exit 1
-        fi
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+        echo "::error::Sync gagal -- $SRC/build/envsetup.sh tidak ada."
+        exit 1
 
-    # Diagnostik ringan: kalau step berikutnya gagal karena kehabisan ruang/RAM, angka
-    # pastinya langsung kelihatan di log tanpa perlu menebak.
-    - name: Check disk & memory after sync
-      if: always()
+    - name: Clone device tree (${{ inputs.DEVICE_TREE_BRANCH }})
       run: |
-        echo "== Disk =="
-        df -h
-        echo "== Memory =="
-        free -h
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-
-    - name: Clone device tree
-      run: |
-        cd ${{ steps.pwd.outputs.workspace-folder }}/fox_12.1
-        git clone ${{ github.event.inputs.DEVICE_TREE_URL }} -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./${{ github.event.inputs.DEVICE_PATH }}
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-
-    - name: Clone common tree
-      # CATATAN PERBAIKAN: versi workflow paling lama selalu pakai DEVICE_TREE_BRANCH juga
-      # untuk clone common tree (tidak ada input branch terpisah). Itu cuma "aman" selama
-      # COMMON_TREE_URL kosong (kondisi default kalian saat ini). Begitu diisi sungguhan,
-      # kalau branch common tree-nya beda nama dari branch device tree, clone ini gagal fatal
-      # dan job berhenti. Sekarang dipisah jadi COMMON_TREE_BRANCH sendiri -- kalau
-      # dikosongkan, git clone tanpa -b sehingga otomatis memakai default branch repo tersebut.
-      if: |
-        github.event.inputs.COMMON_TREE_URL != ''
-        && github.event.inputs.COMMON_PATH != ''
-      run: |
-        cd ${{ steps.pwd.outputs.workspace-folder }}/fox_12.1
-        if [ -n "${{ github.event.inputs.COMMON_TREE_BRANCH }}" ]; then
-          git clone ${{ github.event.inputs.COMMON_TREE_URL }} -b ${{ github.event.inputs.COMMON_TREE_BRANCH }} ./${{ github.event.inputs.COMMON_PATH }}
+        cd "$SRC"
+        DEST="./$DEVICE_PATH"
+        BRANCH="${{ inputs.DEVICE_TREE_BRANCH }}"
+        if [ -d "$DEST/.git" ]; then
+          git -C "$DEST" fetch origin "$BRANCH"
+          git -C "$DEST" checkout "$BRANCH"
+          git -C "$DEST" pull --ff-only origin "$BRANCH"
         else
-          git clone ${{ github.event.inputs.COMMON_TREE_URL }} ./${{ github.event.inputs.COMMON_PATH }}
+          git clone "$DEVICE_TREE_URL" -b "$BRANCH" "$DEST"
         fi
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+        echo "== Commit device tree: $(git -C "$DEST" log -1 --oneline) =="
 
-    - name: Workaround known-broken modules unrelated to recovery
+    # Hanya untuk fox_14.1/16.0. Otomatis dilewati kalau device.mk sudah benar.
+    - name: Patch device.mk (Android 14+)
+      if: inputs.MANIFEST != 'fox_12.1'
       run: |
-        # Patch openaes di bawah ORIGINAL-nya justru dari sini (fox_12.1) -- toolchain-nya
-        # tidak kenal warning group "-Wdeprecated-non-prototype" tanpa "-Wunknown-warning-option"
-        # didaftar lebih dulu, jadi jadi error -Werror. Tiap langkah di bawah tetap cek dulu
-        # apakah file/folder targetnya ADA sebelum diubah, supaya kalau strukturnya ternyata
-        # beda di source yang di-sync sekarang, langkah ini otomatis jadi no-op (bukan error
-        # fatal). Kalau build.log menunjukkan error deprecated-non-prototype/unknown-warning-
-        # option di path lain, tambahkan path itu di sini.
-        TREE=${{ steps.pwd.outputs.workspace-folder }}/fox_12.1
-
-        if [ -d "$TREE/external/se_omapi" ]; then
-          rm -rf "$TREE/external/se_omapi"
-          mkdir -p "$TREE/external/se_omapi"
-          printf 'soong_namespace {\n}\n' > "$TREE/external/se_omapi/Android.bp"
-          echo "Distub: $TREE/external/se_omapi"
-        else
-          echo "::notice::external/se_omapi tidak ada di fox_12.1 -- lewati"
+        DM="$SRC/$DEVICE_PATH/device.mk"
+        [ -f "$DM" ] || exit 0
+        if grep -q 'inherit-product, \$(SRC_TARGET_DIR)/product/gsi_keys.mk)' "$DM"; then
+          sed -i 's#inherit-product, \$(SRC_TARGET_DIR)/product/gsi_keys.mk)#inherit-product-if-exists, $(SRC_TARGET_DIR)/product/developer_gsi_keys.mk)#' "$DM"
+          echo "Dipatch: gsi_keys.mk -> developer_gsi_keys.mk"
+        fi
+        if grep -q '^BOARD_API_LEVEL := ' "$DM" && ! grep -q 'ifndef RELEASE_BOARD_API_LEVEL' "$DM"; then
+          sed -i 's/^BOARD_API_LEVEL := \(.*\)$/ifndef RELEASE_BOARD_API_LEVEL\nBOARD_API_LEVEL := \1\nendif/' "$DM"
+          echo "Dipatch: BOARD_API_LEVEL dibungkus ifndef"
         fi
 
-        if [ -d "$TREE/hardware/interfaces/vibrator/aidl/default/example_java_client" ]; then
-          rm -rf "$TREE/hardware/interfaces/vibrator/aidl/default/example_java_client"
-          echo "Dihapus: hardware/interfaces/vibrator/aidl/default/example_java_client"
+    # Modul yang bukan bagian recovery tapi sering bikin build error. Aman kalau tidak ada.
+    - name: Workaround modul bermasalah
+      run: |
+        if [ -d "$SRC/external/se_omapi" ]; then
+          rm -rf "$SRC/external/se_omapi"
+          mkdir -p "$SRC/external/se_omapi"
+          printf 'soong_namespace {\n}\n' > "$SRC/external/se_omapi/Android.bp"
+          echo "Distub: external/se_omapi"
         fi
-
+        rm -rf "$SRC/hardware/interfaces/vibrator/aidl/default/example_java_client"
         for f in \
           bootable/recovery/openaes/src/oaes_lib.c \
           bootable/recovery/openaes/src/isaac/rand.h \
           bootable/recovery/openaes/src/isaac/rand.c
         do
-          F="$TREE/$f"
-          if [ -f "$F" ]; then
-            if ! grep -q 'Wunknown-warning-option' "$F"; then
-              sed -i '1i #pragma clang diagnostic ignored "-Wunknown-warning-option"\n#pragma clang diagnostic ignored "-Wdeprecated-non-prototype"' "$F"
-              echo "Patched: $F"
-            else
-              echo "$F sudah dipatch sebelumnya, lewati"
-            fi
-          else
-            echo "::notice::$F tidak ditemukan -- kemungkinan struktur source openaes di manifest ini berbeda, atau masalah ini memang sudah tidak ada. Aman diabaikan."
+          F="$SRC/$f"
+          if [ -f "$F" ] && ! grep -q 'Wunknown-warning-option' "$F"; then
+            sed -i '1i #pragma clang diagnostic ignored "-Wunknown-warning-option"\n#pragma clang diagnostic ignored "-Wdeprecated-non-prototype"' "$F"
+            echo "Dipatch: $f"
           fi
         done
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-    # Swap TIDAK dinaikkan meski OrangeFox mendokumentasikan rekomendasi RAM tersendiri --
-    # swap file dari pierotofy ini memakan ruang DISK, dan disk (bukan RAM) yang jadi risiko
-    # paling kritis di runner GitHub (~14GB bebas dari awal). Menaikkan swap di sini cuma
-    # memperparah risiko yang justru paling berbahaya. Untuk RAM virtual tambahan, zram di
-    # bawah (berbasis kompresi RAM, tidak memakan disk) menambah ~50% kapasitas RAM efektif
-    # tanpa mengorbankan ruang build.
-    - name: Set Swap Space
+    # Swap memakan disk, jadi tidak dibesarkan; zram menambah RAM tanpa memakan disk.
+    - name: Set swap
       uses: pierotofy/set-swap-space@master
       with:
         swap-size-gb: 12
 
-    - name: Enable zram swap
+    - name: Aktifkan zram
       run: |
-        sudo apt-get update
         sudo apt-get install -y zram-tools
         echo -e 'ALGO=lz4\nPERCENT=50\nPRIORITY=100' | sudo tee /etc/default/zramswap
         sudo systemctl restart zramswap.service
-        echo "== swap layout =="
         swapon --show
         free -h
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-
-    # Cek disk PERSIS sebelum tahap terberat (build). Kalau nanti build gagal dengan "No
-    # space left on device", angka di sini + di build.log adalah bukti pertama yang dicek.
-    - name: Disk space check (sebelum build)
-      run: |
-        echo "== df -h =="
         df -h
-        echo "== 20 folder terbesar di source tree =="
-        du -sh ${{ steps.pwd.outputs.workspace-folder }}/fox_12.1/* 2>/dev/null | sort -rh | head -20
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-    - name: Building recovery
+    - name: Build recovery
       run: |
-        cd ${{ steps.pwd.outputs.workspace-folder }}/fox_12.1
+        cd "$SRC"
         set +e
         source build/envsetup.sh
         export ALLOW_MISSING_DEPENDENCIES=true
         export LC_ALL="C"
-        export OF_MAINTAINER="${{ github.event.inputs.OF_MAINTAINER }}"
-        export FOX_MAINTAINER_PATCH_VERSION="${{ github.event.inputs.FOX_MAINTAINER_PATCH_VERSION }}"
-        # Dipilih per-build lewat input FOX_VANILLA_BUILD (lihat workflow_dispatch di atas)
-        # -- HyperOS = 0/stock (default), Default (dulu "Vanilla") = 1 (utk ROM custom AOSP/GKI). Variabel
-        # resmi OrangeFox FOX_VARIANT/FOX_VANILLA_BUILD, independen dari branch manifest.
-        if [ "${{ github.event.inputs.FOX_VANILLA_BUILD }}" = "Default" ]; then
+        export OF_MAINTAINER
+        export FOX_MAINTAINER_PATCH_VERSION="${{ inputs.PATCH_VERSION }}"
+        if [ "${{ inputs.VARIANT }}" = "Default" ]; then
           export FOX_VARIANT="Default"
           export FOX_VANILLA_BUILD=1
         else
           export FOX_VARIANT="HyperOS"
           export FOX_VANILLA_BUILD=0
         fi
-        echo "== Varian build dipilih: FOX_VARIANT=$FOX_VARIANT FOX_VANILLA_BUILD=$FOX_VANILLA_BUILD =="
-        # OF_SCREEN_H juga sudah ditaruh di vendorsetup.sh (tempat yang benar secara permanen),
-        # tapi diulang eksplisit di sini juga sebagai jaring pengaman -- vendorsetup.sh device
-        # ini punya syarat pengecekan ($1/$FOX_BUILD_DEVICE harus cocok "ingres") yang TIDAK
-        # terjamin selalu terpicu saat envsetup.sh source otomatis di CI. Layar 1080x2400 = 20:9.
+        # Diulang di sini sebagai jaring pengaman (juga ada di vendorsetup.sh).
         export OF_SCREEN_H=2400
-        # Foto maintainer di halaman About (file ada di device tree: misc/kingD2N.png).
-        # Diulang di sini juga sebagai jaring pengaman, sama seperti OF_SCREEN_H.
-        AVATAR="$PWD/${{ github.event.inputs.DEVICE_PATH }}/misc/kingD2N.png"
-        if [ -f "$AVATAR" ]; then
-          export OF_MAINTAINER_AVATAR="$AVATAR"
-          echo "== Avatar maintainer: $OF_MAINTAINER_AVATAR =="
-        else
-          echo "::notice::Avatar $AVATAR tidak ada di device tree -- About tampil tanpa foto"
-        fi
+        AVATAR="$SRC/$DEVICE_PATH/misc/kingD2N.png"
+        [ -f "$AVATAR" ] && export OF_MAINTAINER_AVATAR="$AVATAR"
+        echo "== FOX_VARIANT=$FOX_VARIANT | maintainer=$OF_MAINTAINER | avatar=${OF_MAINTAINER_AVATAR:-tidak ada} =="
 
-        PRODUCT="${{ github.event.inputs.MAKEFILE_NAME }}"
+        # lunch: format lama 2-bagian dulu, lalu 3-bagian (release-config Android 14+).
+        PRODUCT="$MAKEFILE_NAME"
         VARIANT="eng"
-
-        # fox_12.1 pakai format lunch lama "product-variant" (2-bagian) -- TIDAK ada sistem
-        # release-config (product-release-variant, 3-bagian) yang baru berlaku mulai manifest
-        # Android 14+ (fox_14.1/16.0). Jadi tidak perlu fallback ke release_config_map.textproto
-        # di sini seperti pada workflow fox_14.1.
-        echo "== lunch ${PRODUCT}-${VARIANT} =="
-        if ! lunch "${PRODUCT}-${VARIANT}"; then
-          echo "::error::lunch ${PRODUCT}-${VARIANT} gagal. fox_12.1 seharusnya memakai format lunch lama 2-bagian -- cek apakah MAKEFILE_NAME benar terdaftar di AndroidProducts.mk tree ini, atau apakah manifest yang ter-sync ternyata bukan benar-benar fox_12.1."
+        LUNCH_OK=0
+        if lunch "${PRODUCT}-${VARIANT}"; then
+          LUNCH_OK=1
+        else
+          MAPFILE="build/release/release_config_map.textproto"
+          ALIASES=""
+          if [ -f "$MAPFILE" ]; then
+            ALIASES=$(grep -A2 --no-group-separator 'aliases:' "$MAPFILE" | grep -E 'name:|target:' | sed 's/.*: *"\([^"]*\)".*/\1/' | sort -u)
+          fi
+          for REL in $(echo "$ALIASES $RELEASES" | tr ' ' '\n' | awk 'NF && !seen[$0]++'); do
+            echo "== Mencoba: lunch ${PRODUCT}-${REL}-${VARIANT} =="
+            if lunch "${PRODUCT}-${REL}-${VARIANT}"; then
+              LUNCH_OK=1
+              break
+            fi
+          done
+        fi
+        if [ "$LUNCH_OK" -ne 1 ]; then
+          echo "::error::Semua percobaan lunch gagal. Cek MAKEFILE_NAME di AndroidProducts.mk."
           exit 1
         fi
 
         set -e
         set -o pipefail
-        ( make clean && mka adbd ${{ github.event.inputs.BUILD_TARGET }}image -j$(nproc --all) ) 2>&1 | tee ${{ steps.pwd.outputs.workspace-folder }}/build.log
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+        ( make clean && mka adbd ${BUILD_TARGET}image -j$(nproc --all) ) 2>&1 | tee "$WORK/build.log"
 
-    - name: Upload build log (jika build gagal)
+    - name: Upload build log (kalau gagal)
       if: failure()
       uses: actions/upload-artifact@v4
       with:
         name: build-log-${{ github.run_id }}
-        path: ${{ steps.pwd.outputs.workspace-folder }}/build.log
+        path: ${{ env.WORK }}/build.log
         retention-days: 7
 
-    - name: Verify build artifacts
+    - name: Cek hasil build
       run: |
-        OUT_DIR="${{ steps.pwd.outputs.workspace-folder }}/fox_12.1/out/target/product/${{ github.event.inputs.DEVICE_NAME }}"
-        echo "== Isi $OUT_DIR =="
         ls -al "$OUT_DIR"
         shopt -s nullglob
-        imgs=("$OUT_DIR"/*.img)
-        zips=("$OUT_DIR"/*.zip)
-        echo "Ditemukan ${#imgs[@]} file .img dan ${#zips[@]} file .zip"
-        if [ ${#imgs[@]} -eq 0 ] && [ ${#zips[@]} -eq 0 ]; then
-          echo "::error::Tidak ada file .img atau .zip di $OUT_DIR — build tidak menghasilkan output apa pun."
+        files=("$OUT_DIR"/*.img "$OUT_DIR"/*.zip)
+        if [ ${#files[@]} -eq 0 ]; then
+          echo "::error::Tidak ada file .img / .zip di $OUT_DIR"
           exit 1
         fi
 
-    - name: Upload to Release
+    - name: Upload ke Release
       uses: softprops/action-gh-release@v2
       with:
         files: |
-          ${{ steps.pwd.outputs.workspace-folder }}/fox_12.1/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/*.img
-          ${{ steps.pwd.outputs.workspace-folder }}/fox_12.1/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/*.zip
-        name: ${{ github.event.inputs.DEVICE_NAME }}-fox12-${{ github.run_id }}
+          ${{ env.OUT_DIR }}/*.img
+          ${{ env.OUT_DIR }}/*.zip
+        name: ${{ env.DEVICE_NAME }}-${{ steps.cfg.outputs.short }}-${{ inputs.VARIANT }}-${{ github.run_id }}
         tag_name: ${{ github.run_id }}
         fail_on_unmatched_files: true
         body: |
           | | |
           |---|---|
-          | 📱 **Device** | POCO F4 GT (`${{ github.event.inputs.DEVICE_NAME }}`) |
+          | 📱 **Device** | POCO F4 GT (`${{ env.DEVICE_NAME }}`) |
           | 🦊 **Recovery** | OrangeFox Recovery Project |
-          | 🌿 **Manifest** | fox_12.1 (Android 12 · resmi & STABIL) |
-          | 🎯 **Build Target** | `${{ github.event.inputs.BUILD_TARGET }}image` |
-          | 🎨 **Variant** | ${{ github.event.inputs.FOX_VANILLA_BUILD }} |
-          | 📦 **Device Tree** | ${{ github.event.inputs.DEVICE_TREE_URL }} |
-          | 🌿 **Tree Branch** | `${{ github.event.inputs.DEVICE_TREE_BRANCH }}` |
-          | 🔩 **Kernel** | Ikut kernel ROM aktif di boot_a/boot_b (HyperOS/AxionOS) — recovery ini tidak membawa kernel sendiri |
-          | 🛠️ **Toolchain** | OpenJDK 11 (Zulu) |
+          | 🌿 **Manifest** | ${{ inputs.MANIFEST }} (${{ steps.cfg.outputs.info }}) |
+          | 🎨 **Variant** | ${{ inputs.VARIANT }} |
+          | 🌳 **Tree Branch** | `${{ inputs.DEVICE_TREE_BRANCH }}` |
+          | 🛠️ **Toolchain** | OpenJDK ${{ steps.cfg.outputs.jdk }} (Zulu) |
           | 🔗 **Sync Commit** | [`${{ steps.sync.outputs.sync-commit }}`](https://gitlab.com/OrangeFox/sync/-/commit/${{ steps.sync.outputs.sync-commit }}) |
-          | 👤 **Maintainer** | ${{ github.event.inputs.OF_MAINTAINER }} (patch ${{ github.event.inputs.FOX_MAINTAINER_PATCH_VERSION }}) |
+          | 👤 **Maintainer** | ${{ env.OF_MAINTAINER }} (patch ${{ inputs.PATCH_VERSION }}) |
 
           ---
           ### ✨ OrangeFox Recovery — ingres ✨
