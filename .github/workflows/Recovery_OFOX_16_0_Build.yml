@@ -43,19 +43,19 @@ on:
       OF_MAINTAINER:
         description: 'OF_MAINTAINER (nama yang tampil di recovery)'
         required: true
-        default: 'D2N'
+        default: 'kingD2N'
       FOX_MAINTAINER_PATCH_VERSION:
         description: 'FOX_MAINTAINER_PATCH_VERSION — ISI ANGKA POLOS SAJA (contoh: 1, 2, 3). Ini otomatis JADI suffix, jangan isi versi lengkapnya sendiri (isi "2", bukan "R11.4_2")'
         required: true
         default: '1'
       FOX_VANILLA_BUILD:
-        description: 'Varian build. HyperOS = tuned utk stock/MIUI (decrypt, keymint asli device fisik, dll -- default, TIDAK berubah dari sebelumnya). Vanilla = utk flash ROM custom AOSP/GKI (LineageOS, PixelOS, dll) -- inilah yang perlu dipilih kalau flashing ROM gagal di varian HyperOS. Belum terverifikasi lewat build+flash asli; ini pilihan resmi OrangeFox yang paling cocok dgn gejala "zip sederhana jalan, ROM tidak" -- coba dulu, kabari hasilnya.'
+        description: 'Varian build. HyperOS = tuned utk stock/MIUI (decrypt, keymint asli device fisik, dll -- default, TIDAK berubah dari sebelumnya). Default (dulu "Vanilla") = utk flash ROM custom AOSP/GKI (LineageOS, PixelOS, dll) -- inilah yang perlu dipilih kalau flashing ROM gagal di varian HyperOS. Belum terverifikasi lewat build+flash asli; ini pilihan resmi OrangeFox yang paling cocok dgn gejala "zip sederhana jalan, ROM tidak" -- coba dulu, kabari hasilnya.'
         required: true
         type: choice
         default: 'HyperOS'
         options:
           - 'HyperOS'
-          - 'Vanilla'
+          - 'Default'
 
 jobs:
   build:
@@ -356,15 +356,15 @@ jobs:
         export FOX_MAINTAINER_PATCH_VERSION="${{ github.event.inputs.FOX_MAINTAINER_PATCH_VERSION }}"
         # Sekarang bisa dipilih per-build lewat input FOX_VANILLA_BUILD (lihat workflow_dispatch
         # di atas), bukan hardcode lagi -- HyperOS = 0/stock (perilaku default, sama seperti
-        # sebelumnya), Vanilla = 1 (utk ROM custom AOSP/GKI, mis. LineageOS/PixelOS). Alasan
+        # sebelumnya), Default (dulu "Vanilla") = 1 (utk ROM custom AOSP/GKI, mis. LineageOS/PixelOS). Alasan
         # perubahan: laporan "GPU Driver & Magisk bisa diflash, ROM AOSP tidak" -- gejala itu
         # cocok dengan recovery yang di-build utk operasi gaya stock (HyperOS) tapi dipakai
         # buat flashing ROM custom, karena FOX_VARIANT/FOX_VANILLA_BUILD memang variabel resmi
         # OrangeFox utk membedakan dua mode ini. Belum dikonfirmasi lewat build+flash asli --
-        # coba build varian Vanilla dulu, kabari hasilnya (berhasil / gagal beda cara / sama
+        # coba build varian Default dulu, kabari hasilnya (berhasil / gagal beda cara / sama
         # saja) supaya bisa dipastikan atau dicari kandidat lain.
-        if [ "${{ github.event.inputs.FOX_VANILLA_BUILD }}" = "Vanilla" ]; then
-          export FOX_VARIANT="Vanilla"
+        if [ "${{ github.event.inputs.FOX_VANILLA_BUILD }}" = "Default" ]; then
+          export FOX_VARIANT="Default"
           export FOX_VANILLA_BUILD=1
         else
           export FOX_VARIANT="HyperOS"
@@ -376,6 +376,15 @@ jobs:
         # ini punya syarat pengecekan ($1/$FOX_BUILD_DEVICE harus cocok "ingres") yang TIDAK
         # terjamin selalu terpicu saat envsetup.sh source otomatis di CI. Layar 1080x2400 = 20:9.
         export OF_SCREEN_H=2400
+        # Foto maintainer di halaman About (file ada di device tree: misc/kingD2N.png).
+        # Diulang di sini juga sebagai jaring pengaman, sama seperti OF_SCREEN_H.
+        AVATAR="$PWD/${{ github.event.inputs.DEVICE_PATH }}/misc/kingD2N.png"
+        if [ -f "$AVATAR" ]; then
+          export OF_MAINTAINER_AVATAR="$AVATAR"
+          echo "== Avatar maintainer: $OF_MAINTAINER_AVATAR =="
+        else
+          echo "::notice::Avatar $AVATAR tidak ada di device tree -- About tampil tanpa foto"
+        fi
 
         PRODUCT="${{ github.event.inputs.MAKEFILE_NAME }}"
         VARIANT="eng"
