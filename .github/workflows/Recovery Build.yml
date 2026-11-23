@@ -290,6 +290,17 @@ jobs:
             echo "Dipatch: $f"
           fi
         done
+        # Clang Android 16 memakai -std=gnu23 sebagai default untuk C. Di C23, definisi fungsi gaya K&R
+        # milik openaes (mis. "void isaac(ctx) randctx *ctx;") jadi ERROR ("unknown type name 'ctx'",
+        # build #21). Paksa openaes memakai C17; aman juga untuk fox_12.1.
+        MK="$SRC/bootable/recovery/openaes/Android.mk"
+        if [ -f "$MK" ] && ! grep -q 'ingres-openaes-std' "$MK"; then
+          sed -i 's/^include \$(BUILD_\(SHARED\|STATIC\)_LIBRARY)/LOCAL_CONLYFLAGS += -std=gnu17 # ingres-openaes-std\n&/' "$MK"
+          echo "Dipatch: openaes/Android.mk -> -std=gnu17"
+          grep -n 'ingres-openaes-std' "$MK" || echo "::warning::pola include BUILD_*_LIBRARY tidak ketemu di $MK"
+        elif [ ! -f "$MK" ]; then
+          echo "::notice::$MK tidak ada -- lewati"
+        fi
 
     # ---- Memori (pola OrangeFox16.yml milik yudharn) ----
     # Analisis Soong Android 14/16 butuh RAM jauh lebih besar dari 16 GB runner. Run fox_16.0 sebelumnya:
