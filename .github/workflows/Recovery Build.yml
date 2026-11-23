@@ -295,7 +295,8 @@ jobs:
         # build #21). Paksa openaes memakai C17; aman juga untuk fox_12.1.
         MK="$SRC/bootable/recovery/openaes/Android.mk"
         if [ -f "$MK" ] && ! grep -q 'ingres-openaes-std' "$MK"; then
-          sed -i 's/^include \$(BUILD_\(SHARED\|STATIC\)_LIBRARY)/LOCAL_CONLYFLAGS += -std=gnu17 # ingres-openaes-std\n&/' "$MK"
+          # Baris include di file ini diawali TAB (di dalam blok ifneq) -> pola mengizinkan spasi/TAB di depan.
+          sed -i 's/^\([[:space:]]*\)include \$(BUILD_\(SHARED_LIBRARY\|STATIC_LIBRARY\|EXECUTABLE\))/\1LOCAL_CONLYFLAGS += -std=gnu17 # ingres-openaes-std\n&/' "$MK"
           echo "Dipatch: openaes/Android.mk -> -std=gnu17"
           grep -n 'ingres-openaes-std' "$MK" || echo "::warning::pola include BUILD_*_LIBRARY tidak ketemu di $MK"
         elif [ ! -f "$MK" ]; then
