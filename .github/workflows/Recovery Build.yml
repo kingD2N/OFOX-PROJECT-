@@ -104,9 +104,13 @@ jobs:
       run: |
         mkdir -p "$WORK" && cd "$WORK"
         df -h
-        sudo apt update && sudo apt upgrade -y
-        DEBIAN_FRONTEND=noninteractive sudo apt install -yq \
-            linux-modules-extra-$(uname -r) git python3 tar aria2
+        sudo apt-get update
+        DEBIAN_FRONTEND=noninteractive sudo apt-get install -yq git python3 tar aria2
+        # Paket modul kernel runner (untuk zram) kadang sudah dihapus dari server Ubuntu
+        # (contoh: linux-modules-extra-7.0.0-1017-azure). Jangan sampai build gagal karena ini.
+        if ! DEBIAN_FRONTEND=noninteractive sudo apt-get install -yq "linux-modules-extra-$(uname -r)"; then
+          echo "::notice::linux-modules-extra-$(uname -r) tidak tersedia -- dilewati (zram mungkin tidak aktif)"
+        fi
         git clone https://gitlab.com/OrangeFox/misc/scripts
         cd scripts
         sudo bash setup/android_build_env.sh
@@ -216,9 +220,13 @@ jobs:
 
     - name: Aktifkan zram
       run: |
-        sudo apt-get install -y zram-tools
-        echo -e 'ALGO=lz4\nPERCENT=50\nPRIORITY=100' | sudo tee /etc/default/zramswap
-        sudo systemctl restart zramswap.service
+        if sudo modprobe zram 2>/dev/null; then
+          sudo apt-get install -y zram-tools
+          echo -e 'ALGO=lz4\nPERCENT=50\nPRIORITY=100' | sudo tee /etc/default/zramswap
+          sudo systemctl restart zramswap.service || echo "::notice::zramswap gagal start -- lanjut tanpa zram"
+        else
+          echo "::notice::Modul zram tidak ada di kernel runner -- lanjut tanpa zram (swap file tetap aktif)"
+        fi
         swapon --show
         free -h
         df -h
