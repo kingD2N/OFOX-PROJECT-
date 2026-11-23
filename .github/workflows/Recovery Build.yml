@@ -58,6 +58,7 @@ jobs:
   build:
     if: github.event.repository.owner.id == github.event.sender.id
     runs-on: ubuntu-24.04
+    timeout-minutes: 300
     permissions:
       contents: write
     steps:
@@ -86,7 +87,7 @@ jobs:
           echo "RELEASES=$REL"
           echo "WORK=$WORK"
           echo "SRC=$SRC"
-          echo "OUT_DIR=$SRC/out/target/product/$DEVICE_NAME"
+          echo "FOX_OUT=$SRC/out/target/product/$DEVICE_NAME"
         } >> "$GITHUB_ENV"
         echo "== ${{ inputs.MANIFEST }} | JDK $JDK | tree ${{ inputs.DEVICE_TREE_BRANCH }} | varian ${{ inputs.VARIANT }} =="
 
@@ -290,31 +291,74 @@ jobs:
           fi
         done
 
-    # Swap memakan disk, jadi tidak dibesarkan; zram menambah RAM tanpa memakan disk.
-    - name: Set swap
-      uses: pierotofy/set-swap-space@master
-      with:
-        swap-size-gb: 12
-
-    - name: Aktifkan zram
+    # ---- Memori (pola OrangeFox16.yml milik yudharn) ----
+    # Analisis Soong Android 14/16 butuh RAM jauh lebih besar dari 16 GB runner. Run fox_16.0 sebelumnya:
+    # "The runner has received a shutdown signal" tepat saat soong_build mulai (RAM + swap 12 GB habis).
+    # Objek git di .repo/project-objects tidak dipakai build tapi makan puluhan GB -> dihapus untuk swap.
+    # Objek bootable/recovery disimpan (dipakai untuk hash codebase & nama branch di banner).
+    - name: Kosongkan disk (objek git repo sync)
       run: |
-        if sudo modprobe zram 2>/dev/null; then
-          sudo apt-get install -y zram-tools
-          echo -e 'ALGO=lz4\nPERCENT=50\nPRIORITY=100' | sudo tee /etc/default/zramswap
-          sudo systemctl restart zramswap.service || echo "::notice::zramswap gagal start -- lanjut tanpa zram"
-        else
-          echo "::notice::Modul zram tidak ada di kernel runner -- lanjut tanpa zram (swap file tetap aktif)"
+        PO="$SRC/.repo/project-objects"
+        df -h /
+        [ -d "$PO" ] || { echo "::notice::$PO tidak ada -- lewati"; exit 0; }
+        REV=$(git -C "$SRC/bootable/recovery" rev-parse --short=8 HEAD 2>/dev/null || true)
+        KEEP=$(cd "$SRC/bootable/recovery" 2>/dev/null && readlink -f "$(git rev-parse --git-path objects 2>/dev/null)" 2>/dev/null || true)
+        if [ -z "$REV" ] || [ -z "$KEEP" ] || [ ! -d "$KEEP" ]; then
+          echo "::warning::objek git bootable/recovery tidak terdeteksi -- tidak ada yang dihapus"; exit 0
         fi
+        KEEP_DIR=$(dirname "$KEEP")
+        find "$PO" -type d -name '*.git' -prune -print | while read -r D; do
+          [ "$(readlink -f "$D")" = "$KEEP_DIR" ] && continue
+          rm -rf "$D"
+        done
+        echo "bootable/recovery setelah dibersihkan: $(git -C "$SRC/bootable/recovery" rev-parse --short=8 HEAD 2>/dev/null || echo RUSAK)"
+        df -h /
+
+    # Swapfile sebesar mungkin: sisa disk dikurangi 30 GB untuk out/, maksimal 40 GB.
+    # zram 100% RAM (kompresi lz4); kalau modul zram tidak ada, pakai zswap.
+    - name: Swap adaptif + zram
+      run: |
+        FREE_G=$(df --output=avail -BG / | tail -n1 | tr -dc '0-9')
+        SWAP_G=$(( FREE_G - 30 ))
+        [ "$SWAP_G" -gt 40 ] && SWAP_G=40
+        echo "Disk kosong ${FREE_G} GB -> swapfile ${SWAP_G} GB"
+        sudo swapoff -a || true
+        sudo rm -f /swapfile
+        if [ "$SWAP_G" -ge 4 ]; then
+          sudo fallocate -l "${SWAP_G}G" /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile >/dev/null
+          sudo swapon /swapfile
+        else
+          echo "::warning::Disk tinggal ${FREE_G} GB -- swapfile tidak dibuat"
+        fi
+        if sudo modprobe zram 2>/dev/null; then
+          sudo apt-get install -yq zram-tools
+          echo -e 'ALGO=lz4\nPERCENT=100\nPRIORITY=100' | sudo tee /etc/default/zramswap
+          sudo systemctl restart zramswap.service || echo "::notice::zramswap gagal start -- swapfile saja"
+        else
+          Z=/sys/module/zswap/parameters
+          if [ -e "$Z/enabled" ]; then
+            for C in lz4 zstd lzo; do echo "$C" | sudo tee "$Z/compressor" >/dev/null 2>&1 && break; done
+            echo 40 | sudo tee "$Z/max_pool_percent" >/dev/null || true
+            echo Y | sudo tee "$Z/enabled" >/dev/null || true
+            echo "zram tidak ada -> zswap $(cat $Z/enabled) ($(cat $Z/compressor))"
+          fi
+        fi
+        sudo sysctl -w vm.min_free_kbytes=262144 vm.swappiness=100 || true
         swapon --show
         free -h
-        df -h
+        df -h /
 
     - name: Build recovery
+      timeout-minutes: 180
       run: |
         cd "$SRC"
         set +e
         source build/envsetup.sh
         export ALLOW_MISSING_DEPENDENCIES=true
+        # Batas lunak memori garbage collector Go (soong_build).
+        export GOMEMLIMIT=12GiB
         export LC_ALL="C"
         export OF_MAINTAINER
         export FOX_MAINTAINER_PATCH_VERSION="${{ inputs.PATCH_VERSION }}"
@@ -356,34 +400,95 @@ jobs:
           exit 1
         fi
 
-        set -e
-        set -o pipefail
-        ( make clean && mka adbd ${BUILD_TARGET}image -j$(nproc --all) ) 2>&1 | tee "$WORK/build.log"
+        # Lindungi agen runner dari OOM killer: kalau RAM habis, yang mati proses build (error terbaca
+        # di log), bukan runner-nya ("runner has received a shutdown signal" tanpa log).
+        for P in $(pgrep -f 'Runner.Listener|Runner.Worker' || true); do
+          echo -1000 | sudo tee "/proc/$P/oom_score_adj" >/dev/null || true
+        done
+
+        # Monitor RAM/swap/disk tiap 60 detik -> resource-monitor.log
+        CG=/sys/fs/cgroup/ofox-build
+        MON_LOG="$WORK/resource-monitor.log"
+        ( while sleep 60; do
+            BIG=$(ps -eo rss=,comm= --sort=-rss | awk 'NR==1{printf "%s %d MB", $2, $1/1024}')
+            echo "[monitor $(date -u +%H:%M:%S)] $(free -m | awk '/^Mem:/{printf "RAM %d/%d MB", $3, $2} /^Swap:/{printf " | swap %d/%d MB", $3, $2}') | terbesar: ${BIG} | disk kosong $(df -h / | awk 'NR==2{print $4}')" | tee -a "$MON_LOG"
+          done ) &
+        MON_PID=$!
+
+        # Build di cgroup sendiri (memory.max = RAM - 1 GB, swap bebas); cgroup runner diberi memory.min 1 GB
+        # supaya heartbeat runner ke GitHub tetap jalan.
+        TOTAL_MB=$(free -m | awk '/^Mem:/{print $2}')
+        MAX_MB=$(( TOTAL_MB - 1024 ))
+        SHELL_PID=$$
+        RUNNER_CG=$(awk -F'::' 'NR==1{print $2}' /proc/$SHELL_PID/cgroup 2>/dev/null)
+        CG_ERR=""
+        if ! grep -qw memory /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null; then
+          CG_ERR="controller memory tidak aktif"
+        elif ! sudo mkdir -p "$CG"; then
+          CG_ERR="mkdir $CG gagal"
+        elif ! echo "${MAX_MB}M" | sudo tee "$CG/memory.max" >/dev/null; then
+          CG_ERR="tulis memory.max gagal"
+        elif ! echo "$SHELL_PID" | sudo tee "$CG/cgroup.procs" >/dev/null; then
+          CG_ERR="pindah PID ke $CG gagal"
+        fi
+        if [ -z "$CG_ERR" ]; then
+          D=/sys/fs/cgroup
+          for PART in $(echo "${RUNNER_CG#/}" | tr '/' ' '); do
+            D="$D/$PART"
+            [ -e "$D/memory.min" ] || continue
+            echo 1G | sudo tee "$D/memory.min" >/dev/null 2>&1 || true
+          done
+          echo "Build di cgroup $CG (memory.max ${MAX_MB}M), runner memory.min 1G"
+        else
+          echo "::warning::cgroup memori tidak aktif: $CG_ERR"
+          CG=""
+        fi
+
+        # Tidak perlu "make clean": runner selalu baru, folder out/ belum ada.
+        mka adbd "${BUILD_TARGET}image" -j$(nproc --all) 2>&1 | tee "$WORK/build.log"
+        RC=${PIPESTATUS[0]}
+        kill "$MON_PID" 2>/dev/null || true
+        if [ -n "$CG" ] && [ -r "$CG/memory.events" ]; then
+          cat "$CG/memory.events"
+          if [ "$RC" -ne 0 ] && grep -qE '^oom_kill [1-9]' "$CG/memory.events"; then
+            echo "::error::Build dihentikan OOM killer (RAM + swap habis). Lihat resource-monitor.log."
+          fi
+        fi
+        exit "$RC"
 
     - name: Upload build log (kalau gagal)
       if: failure()
       uses: actions/upload-artifact@v4
       with:
         name: build-log-${{ github.run_id }}
-        path: ${{ env.WORK }}/build.log
+        path: |
+          ${{ env.WORK }}/build.log
+          ${{ env.WORK }}/resource-monitor.log
+        if-no-files-found: ignore
         retention-days: 7
 
     - name: Cek hasil build
+      id: verify
       run: |
-        ls -al "$OUT_DIR"
-        shopt -s nullglob
-        files=("$OUT_DIR"/*.img "$OUT_DIR"/*.zip)
-        if [ ${#files[@]} -eq 0 ]; then
-          echo "::error::Tidak ada file .img / .zip di $OUT_DIR"
+        IMG=$(find "$FOX_OUT" -maxdepth 4 -type f -name "${BUILD_TARGET}.img" 2>/dev/null | head -n1)
+        ZIP=$(grep -m1 '^Recovery zip:' "$WORK/build.log" 2>/dev/null | sed 's/^Recovery zip:[[:space:]]*//')
+        [ -f "$ZIP" ] || ZIP=$(find "$FOX_OUT" -maxdepth 4 -type f -iname 'OrangeFox-*.zip' 2>/dev/null | head -n1)
+        echo "img: ${IMG:-tidak ada}"
+        echo "zip: ${ZIP:-tidak ada}"
+        if [ -z "$IMG" ] && [ -z "$ZIP" ]; then
+          echo "::error::Tidak ada ${BUILD_TARGET}.img / OrangeFox-*.zip di $FOX_OUT"
+          find "$FOX_OUT" -maxdepth 3 2>/dev/null | head -50
           exit 1
         fi
+        mkdir -p "$WORK/release"
+        [ -n "$IMG" ] && cp -f "$IMG" "$WORK/release/"
+        [ -n "$ZIP" ] && cp -f "$ZIP" "$WORK/release/"
+        ls -al "$WORK/release"
 
     - name: Upload ke Release
       uses: softprops/action-gh-release@v2
       with:
-        files: |
-          ${{ env.OUT_DIR }}/*.img
-          ${{ env.OUT_DIR }}/*.zip
+        files: ${{ env.WORK }}/release/*
         name: ${{ env.DEVICE_NAME }}-${{ steps.cfg.outputs.short }}-${{ inputs.VARIANT }}-${{ github.run_id }}
         tag_name: ${{ github.run_id }}
         fail_on_unmatched_files: true
