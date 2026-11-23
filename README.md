@@ -68,3 +68,12 @@
    ```bash
    fastboot flash recovery_ab recovery.img
    fastboot reboot recovery
+
+---
+
+## 📳 Getar / Haptic feedback
+
+Patch `patches/bootable_recovery*` (menu **Haptic feedback** + pemilihan HAL vibrator saat runtime) diambil dari
+[yudharn/OrangeFox-For-Marble](https://github.com/yudharn/OrangeFox-For-Marble). Untuk ingres, workflow juga
+menambahkan dukungan motor `awinic_haptic` ke HAL qcom open source. Centang **HAPTIC** saat Run workflow
+(default aktif); hapus centang kalau mau build getar biasa saja.
