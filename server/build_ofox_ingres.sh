@@ -6,6 +6,9 @@
 #  Isi sama dengan workflow "Recovery OFOX Build" (branch OFOX_New):
 #  patch haptic, dukungan motor awinic, perbaikan openaes, foto maintainer, dll.
 #
+#  Lokasi resmi script ini: repo PUBLIC kingD2N/device_xiaomi_ingres_recovery (branch OFOX_New),
+#  folder server/. Patch haptic ada di folder patches/ repo yang sama.
+#
 #  Pakai (jalankan di dalam byobu supaya aman kalau koneksi Termius putus):
 #     bash build_ofox_ingres.sh                 -> MENU pilihan (manifest, branch, varian, patch)
 #     bash build_ofox_ingres.sh fox_16.0        -> langsung build tanpa menu
@@ -71,8 +74,6 @@ fi
 DEVICE_NAME="ingres"
 DEVICE_PATH="device/xiaomi/ingres"
 DEVICE_TREE_URL="https://github.com/kingD2N/device_xiaomi_ingres_recovery"
-PROJECT_URL="https://github.com/kingD2N/OFOX-PROJECT-"
-PROJECT_BRANCH="OFOX_New"
 SYNC_URL="https://gitlab.com/OrangeFox/sync.git"
 MAKEFILE_NAME="twrp_ingres"
 MAINTAINER="kingD2N"
@@ -148,7 +149,7 @@ else
 fi
 
 # ------------------------------------------------------------------ 2. Tree + patch
-say "2/6 Device tree ingres ($TREE_BRANCH) + file patch"
+say "2/6 Device tree ingres ($TREE_BRANCH)"
 if [ -d "$SRC/$DEVICE_PATH/.git" ]; then
   git -C "$SRC/$DEVICE_PATH" fetch -q origin "$TREE_BRANCH" || die "Fetch device tree gagal"
   git -C "$SRC/$DEVICE_PATH" checkout -q -B "$TREE_BRANCH" "origin/$TREE_BRANCH" || die "Checkout $TREE_BRANCH gagal"
@@ -157,8 +158,9 @@ else
   git clone -q -b "$TREE_BRANCH" "$DEVICE_TREE_URL" "$SRC/$DEVICE_PATH" || die "Clone device tree gagal"
 fi
 echo "Device tree: $(git -C "$SRC/$DEVICE_PATH" log -1 --oneline)"
-rm -rf "$WORK/project"
-git clone -q --depth 1 -b "$PROJECT_BRANCH" "$PROJECT_URL" "$WORK/project" || die "Clone OFOX-PROJECT- gagal"
+# File patch ikut di device tree (folder patches/), jadi tidak perlu akses repo OFOX-PROJECT- (private).
+PATCH_ROOT="$SRC/$DEVICE_PATH/patches"
+[ -d "$PATCH_ROOT" ] || warn "Folder patches/ tidak ada di branch $TREE_BRANCH -- patch haptic dilewati"
 
 # ------------------------------------------------------------------ 3. Perbaikan source
 say "3/6 Perbaikan source (sama seperti workflow)"
@@ -199,7 +201,7 @@ fi
 # Haptic: menu Haptic feedback (patch yudharn)
 HAPTIC_MENU="Getar biasa"
 if [ -n "$HAPTIC_DIR" ]; then
-  for P in "$WORK/project/patches/$HAPTIC_DIR"/*.patch; do
+  for P in "$PATCH_ROOT/$HAPTIC_DIR"/*.patch; do
     [ -f "$P" ] || continue
     if git -C bootable/recovery apply -R --check "$P" 2>/dev/null; then
       echo "$(basename "$P") sudah terpasang"; HAPTIC_MENU="Menu Haptic feedback"
