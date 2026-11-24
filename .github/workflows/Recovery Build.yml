@@ -120,8 +120,12 @@ jobs:
         git clone https://gitlab.com/OrangeFox/misc/scripts
         cd scripts
         sudo bash setup/android_build_env.sh
-        sed -i 's/cd -/cd ../g' setup/install_android_sdk.sh
-        sudo bash setup/install_android_sdk.sh
+        # Android SDK tidak dipakai build fox_16.0 (OrangeFox16.yml yudharn yang sukses juga tidak memasangnya);
+        # dilewati supaya hemat waktu & disk (disk sisa dipakai untuk swap).
+        if [ "${{ inputs.MANIFEST }}" != "fox_16.0" ]; then
+          sed -i 's/cd -/cd ../g' setup/install_android_sdk.sh
+          sudo bash setup/install_android_sdk.sh
+        fi
 
     - name: Install OpenJDK ${{ steps.cfg.outputs.jdk }}
       uses: actions/setup-java@v4
