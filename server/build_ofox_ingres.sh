@@ -7,7 +7,8 @@
 #  patch haptic, dukungan motor awinic, perbaikan openaes, foto maintainer, dll.
 #
 #  Pakai (jalankan di dalam byobu supaya aman kalau koneksi Termius putus):
-#     bash build_ofox_ingres.sh                 -> fox_16.0, tree OFOX_New, Default, patch 4
+#     bash build_ofox_ingres.sh                 -> MENU pilihan (manifest, branch, varian, patch)
+#     bash build_ofox_ingres.sh fox_16.0        -> langsung build tanpa menu
 #     bash build_ofox_ingres.sh fox_12.1        -> manifest fox_12.1
 #  Argumen: [MANIFEST] [BRANCH_TREE] [VARIAN] [NOMOR_PATCH]
 #     MANIFEST    : fox_16.0 | fox_14.1 | fox_12.1
@@ -22,6 +23,50 @@ MANIFEST="${1:-fox_16.0}"
 TREE_BRANCH="${2:-OFOX_New}"
 VARIANT="${3:-Default}"
 PATCH_VERSION="${4:-4}"
+
+# ------------------------------------------------------------------ Menu
+# Tanpa argumen -> tampilkan menu pilihan. Tekan Enter = pilihan default (*).
+pick() {
+  # pick "Judul" default_index opsi1 opsi2 ... -> hasil di $PICKED
+  local title="$1" def="$2" i=1 ans
+  shift 2
+  printf '\n\033[1;36m%s\033[0m\n' "$title" >&2
+  for o in "$@"; do
+    if [ "$i" = "$def" ]; then printf '  %d) %s  *\n' "$i" "$o" >&2; else printf '  %d) %s\n' "$i" "$o" >&2; fi
+    i=$((i+1))
+  done
+  while :; do
+    read -r -p "Pilih [1-$#, Enter=$def]: " ans
+    [ -z "$ans" ] && ans="$def"
+    if [[ "$ans" =~ ^[0-9]+$ ]] && [ "$ans" -ge 1 ] && [ "$ans" -le "$#" ]; then
+      PICKED="${!ans}"; PICKED="${PICKED%% *}"; return 0
+    fi
+    echo "Pilihan tidak valid." >&2
+  done
+}
+
+if [ $# -eq 0 ] && [ -t 0 ]; then
+  printf '\033[1;32m'
+  echo '=================================================='
+  echo '   OrangeFox Recovery -- ingres (POCO F4 GT)'
+  echo '   Build di server + upload ke GoFile  | kingD2N'
+  echo '=================================================='
+  printf '\033[0m'
+  pick "Manifest OrangeFox" 1 "fox_16.0   (Android 16)" "fox_12.1   (Android 12, efek haptic lengkap)" "fox_14.1   (Android 14, eksperimental)"
+  MANIFEST="$PICKED"
+  pick "Branch device tree ingres" 1 "OFOX_New   (fitur baru: haptic, foto About, dll.)" "OFOX       (versi lama)" "BETA"
+  TREE_BRANCH="$PICKED"
+  pick "Varian" 1 "Default    (ROM custom AOSP)" "HyperOS    (ROM stock/MIUI/HyperOS)"
+  VARIANT="$PICKED"
+  pick "Nomor patch (akhiran versi, mis. R12.0_4)" 4 1 2 3 4 5 6 7 8 9 10
+  PATCH_VERSION="$PICKED"
+  pick "Source OrangeFox" 1 "Pakai source yang sudah ada (cepat)" "Sync ulang dari awal (kalau source rusak / ingin terbaru)"
+  [ "$PICKED" = "Sync" ] && export RESYNC=1
+  printf '\n\033[1;33mRingkasan:\033[0m %s | tree %s | %s | patch %s | %s\n' \
+    "$MANIFEST" "$TREE_BRANCH" "$VARIANT" "$PATCH_VERSION" "$([ "${RESYNC:-0}" = 1 ] && echo 'sync ulang' || echo 'source lama')"
+  read -r -p "Mulai build? [Y/n]: " ok
+  case "$ok" in n|N|t|T) echo "Dibatalkan."; exit 0 ;; esac
+fi
 
 DEVICE_NAME="ingres"
 DEVICE_PATH="device/xiaomi/ingres"
