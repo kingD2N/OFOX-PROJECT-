@@ -49,8 +49,8 @@
 - [x] ADB (*Android Debug Bridge*)
 - [x] Flashing file `.zip` & `.img`
 - [x] USB OTG
-- [ ] Fastboot
-- [ ] Getaran (*Haptic Feedback*)
+- [x] Fastboot
+- [x] Getaran (*Haptic Feedback*)
 
 ---
 
