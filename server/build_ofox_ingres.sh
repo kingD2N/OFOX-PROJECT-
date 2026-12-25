@@ -119,7 +119,7 @@ except Exception: print("")')
 }
 upload_log() {
   [ -f "$LOG" ] || return 0
-  say "Upload log build ke GoFile (kirim link/log ini ke Claude kalau gagal)"
+  say "Upload log build ke GoFile (simpan link ini untuk dicek kalau gagal)"
   gofile_upload "$LOG" || warn "Log tetap ada di server: $LOG"
 }
 
